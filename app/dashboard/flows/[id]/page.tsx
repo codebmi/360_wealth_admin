@@ -59,17 +59,28 @@ export default function FlowDetailPage() {
   const formatTime = (isoString: string | null) => {
     if (!isoString) return '-'
     try {
+      // Parse the timestamp
       const date = new Date(isoString)
-      return date.toLocaleString('nl-NL', { 
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false
-      })
-    } catch {
+      
+      if (isNaN(date.getTime())) {
+        return '-'
+      }
+      
+      // Use UTC components directly - the timestamp appears to already be in local time
+      // despite the +00:00 indicator, so we use UTC methods to avoid double conversion
+      const year = date.getUTCFullYear()
+      const month = date.getUTCMonth() + 1
+      const day = date.getUTCDate()
+      const hours = date.getUTCHours()
+      const minutes = date.getUTCMinutes()
+      const seconds = date.getUTCSeconds()
+      
+      // Format with padding
+      const pad = (n: number) => n.toString().padStart(2, '0')
+      
+      return `${pad(day)}-${pad(month)}-${year}, ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+    } catch (e) {
+      console.error('Error formatting time:', e, isoString)
       return '-'
     }
   }
@@ -123,6 +134,9 @@ export default function FlowDetailPage() {
                 <h2 className="text-white font-semibold">Meta</h2>
               </div>
               <div className="p-4 text-white/80 text-sm space-y-3">
+                {row.name && (
+                  <div><span className="text-white/60">Name:</span> <span className="text-gold font-semibold">{row.name}</span></div>
+                )}
                 <div><span className="text-white/60">User:</span> {row.is_guest ? (row.guest_name || 'Guest') : (row.profiles?.full_name || 'Unknown')}</div>
                 <div><span className="text-white/60">Email:</span> {row.is_guest ? (row.guest_email || '-') : (row.profiles?.email || '-')}</div>
                 <div><span className="text-white/60">Status:</span> {row.status ?? (row.is_completed ? 'completed' : (row.progress_percent ?? 0) > 0 ? 'in_progress' : 'not_started')}</div>

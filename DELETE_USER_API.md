@@ -159,3 +159,6 @@ curl -X DELETE https://admin.aureus360.nl/api/admin/delete-user \
 
 - **2025-11-16**: Eerste versie - complete user deletion met backend API
 
+
+
+

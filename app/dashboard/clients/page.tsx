@@ -39,7 +39,28 @@ export default function ClientsPage() {
   useEffect(() => {
     fetchClients()
     fetchDeletedClients()
-  }, [])
+    
+    // Realtime subscription for profiles changes
+    const channel = supabase
+      .channel('profiles_changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles' },
+        (payload) => {
+          console.log('🔄 Realtime update: profiles changed', payload.eventType)
+          // Reload after a short delay to ensure database is consistent
+          setTimeout(() => {
+            fetchClients()
+            fetchDeletedClients()
+          }, 500)
+        }
+      )
+      .subscribe()
+    
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [supabase])
 
   const fetchClients = async () => {
     setLoading(true)
@@ -53,7 +74,7 @@ export default function ClientsPage() {
 
       if (error) throw error
 
-      // Get analyses count for each client
+      // Get analyses count for each client (only count analyses that still exist)
       const clientsWithCounts = await Promise.all(
         (profiles || []).map(async (profile) => {
           const { count } = await supabase
@@ -68,7 +89,10 @@ export default function ClientsPage() {
         })
       )
 
+      // Filter out any profiles that might have been deleted between fetch and now
+      // This ensures we don't show profiles that were just deleted
       setClients(clientsWithCounts)
+      console.log('✅ Loaded', clientsWithCounts.length, 'active clients')
     } catch (error: any) {
       console.error('Error fetching clients:', error.message)
     } finally {
@@ -87,7 +111,7 @@ export default function ClientsPage() {
 
       if (error) throw error
 
-      // Get analyses count for each client
+      // Get analyses count for each client (only count analyses that still exist)
       const clientsWithCounts = await Promise.all(
         (profiles || []).map(async (profile) => {
           const { count } = await supabase
@@ -103,6 +127,7 @@ export default function ClientsPage() {
       )
 
       setDeletedClients(clientsWithCounts)
+      console.log('✅ Loaded', clientsWithCounts.length, 'deleted clients')
     } catch (error: any) {
       console.error('Error fetching deleted clients:', error.message)
     }

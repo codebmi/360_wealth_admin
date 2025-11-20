@@ -18,6 +18,7 @@ type FlowRow = {
   progress_percent?: number | null
   last_activity_at?: string | null
   is_completed?: boolean | null
+  name?: string | null
   profiles?: { id: string; full_name: string | null; email: string | null } | null
 }
 
@@ -53,6 +54,12 @@ export default function FlowsPage() {
       if (error) throw error
       const analysesRows = (data as any as FlowRow[]) || []
       console.log('✅ Got ' + analysesRows.length + ' analyses')
+      
+      // Debug: Check for guest analyses
+      const guestCount = analysesRows.filter(r => r.is_guest === true).length
+      const userCount = analysesRows.filter(r => r.is_guest !== true && r.user_id).length
+      const nullUserCount = analysesRows.filter(r => !r.is_guest && !r.user_id).length
+      console.log('👥 Guest analyses:', guestCount, 'User analyses:', userCount, 'Null user:', nullUserCount)
 
       // 2) Fetch profiles for distinct user_ids (if any)
       const userIds = Array.from(new Set(analysesRows.map(r => r.user_id).filter(Boolean))) as string[]
@@ -75,13 +82,35 @@ export default function FlowsPage() {
         }
       }
 
-      // 3) Attach profiles to rows
-      const enriched = analysesRows.map(r => ({
-        ...r,
-        profiles: r.user_id ? profilesMap[r.user_id] ?? null : null,
-      }))
+      // 3) Attach profiles to rows and filter out orphaned analyses (where profile was deleted)
+      // Only show analyses that are:
+      // - Guest analyses (is_guest = true), OR
+      // - User analyses where the profile still exists
+      const enriched = analysesRows
+        .map(r => ({
+          ...r,
+          profiles: r.user_id ? profilesMap[r.user_id] ?? null : null,
+        }))
+        .filter(r => {
+          // Keep guest analyses (they don't have a user_id or profile)
+          if (r.is_guest === true) return true;
+          // If there's a user_id, the profile MUST exist
+          if (r.user_id) {
+            // Only keep if profile exists
+            if (r.profiles) return true;
+            // Filter out orphaned analyses (user_id exists but profile was deleted)
+            console.log('🗑️  Filtering out orphaned analysis:', r.id, 'user_id:', r.user_id, 'profile exists:', !!r.profiles);
+            return false;
+          }
+          // If no user_id and not a guest, filter it out (orphaned)
+          if (!r.user_id && r.is_guest !== true) {
+            console.log('🗑️  Filtering out analysis without user_id and not guest:', r.id);
+            return false;
+          }
+          return false;
+        })
 
-      console.log('🎯 Setting ' + enriched.length + ' rows to state')
+      console.log('🎯 Setting ' + enriched.length + ' rows to state (filtered out orphaned analyses)')
       setRows(enriched)
     } catch (e: any) {
       console.error('❌ Error loading flows:', e)
@@ -175,6 +204,7 @@ export default function FlowsPage() {
         if (!q) return true
         const hay = [
           r.id,
+          r.name || '',
           r.profiles?.full_name || '',
           r.profiles?.email || '',
           r.guest_name || '',
@@ -271,9 +301,10 @@ export default function FlowsPage() {
               className="w-4 h-4 text-gold border-white/30 rounded focus:ring-gold cursor-pointer"
             />
           </div>
+          <div className="col-span-2 px-4 py-3 border-r border-white/10">Analysis Name</div>
           <div className="col-span-2 px-4 py-3 border-r border-white/10">User / Guest</div>
-          <div className="col-span-2 px-4 py-3 border-r border-white/10">Status</div>
-          <div className="col-span-2 px-4 py-3 border-r border-white/10">Progress</div>
+          <div className="col-span-1 px-4 py-3 border-r border-white/10">Status</div>
+          <div className="col-span-1 px-4 py-3 border-r border-white/10">Progress</div>
           <div className="col-span-2 px-4 py-3 border-r border-white/10">Started</div>
           <div className="col-span-2 px-4 py-3 border-r border-white/10">Updated</div>
           <div className="col-span-1 px-4 py-3">Open</div>
@@ -298,20 +329,34 @@ export default function FlowsPage() {
               const formatTime = (isoString: string | null) => {
                 if (!isoString) return '-'
                 try {
+                  // Parse the timestamp
                   const date = new Date(isoString)
-                  return date.toLocaleString('nl-NL', { 
-                    year: 'numeric',
-                    month: '2-digit',
-                    day: '2-digit',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    second: '2-digit',
-                    hour12: false
-                  })
-                } catch {
+                  
+                  if (isNaN(date.getTime())) {
+                    return '-'
+                  }
+                  
+                  // Use UTC components directly - the timestamp appears to already be in local time
+                  // despite the +00:00 indicator, so we use UTC methods to avoid double conversion
+                  const year = date.getUTCFullYear()
+                  const month = date.getUTCMonth() + 1
+                  const day = date.getUTCDate()
+                  const hours = date.getUTCHours()
+                  const minutes = date.getUTCMinutes()
+                  const seconds = date.getUTCSeconds()
+                  
+                  // Format with padding
+                  const pad = (n: number) => n.toString().padStart(2, '0')
+                  
+                  return `${pad(day)}-${pad(month)}-${year}, ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
+                } catch (e) {
+                  console.error('Error formatting time:', e, isoString)
                   return '-'
                 }
               }
+              
+              // Get analysis name or fallback to date
+              const analysisName = r.name || `Analysis ${new Date(r.created_at).toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit', year: 'numeric' })}`
               
               return (
                 <div key={r.id} className="grid grid-cols-12 text-white">
@@ -328,6 +373,11 @@ export default function FlowsPage() {
                     />
                   </div>
                   <div className="col-span-2 px-4 py-3 border-r border-white/10">
+                    <div className="font-semibold text-gold truncate" title={analysisName}>
+                      {analysisName}
+                    </div>
+                  </div>
+                  <div className="col-span-2 px-4 py-3 border-r border-white/10">
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-full bg-gradient-to-br from-gold to-gold-dark flex items-center justify-center text-navy-darker">
                         <User className="w-4 h-4" />
@@ -338,24 +388,24 @@ export default function FlowsPage() {
                       </div>
                     </div>
                   </div>
-                  <div className="col-span-2 px-4 py-3 border-r border-white/10">
-                    <span className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-md text-xs font-semibold ${
+                  <div className="col-span-1 px-4 py-3 border-r border-white/10">
+                    <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold ${
                       status === 'completed'
                         ? 'bg-green-500/20 text-green-300'
                         : status === 'in_progress'
                           ? 'bg-yellow-500/20 text-yellow-300'
                           : 'bg-white/10 text-white/70'
                     }`}>
-                      {status === 'completed' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                      {status.replace('_', ' ')}
+                      {status === 'completed' ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                      <span className="hidden sm:inline">{status.replace('_', ' ')}</span>
                     </span>
                   </div>
-                  <div className="col-span-2 px-4 py-3 border-r border-white/10">
-                    <div className="flex items-center gap-3">
+                  <div className="col-span-1 px-4 py-3 border-r border-white/10">
+                    <div className="flex items-center gap-2">
                       <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
                         <div className="h-full bg-gradient-to-r from-gold to-gold-light" style={{ width: `${Math.min(100, Math.max(0, r.progress_percent ?? 0))}%` }} />
                       </div>
-                      <span className="text-white/70 text-sm">{Math.round(r.progress_percent ?? 0)}%</span>
+                      <span className="text-white/70 text-xs whitespace-nowrap">{Math.round(r.progress_percent ?? 0)}%</span>
                     </div>
                   </div>
                   <div className="col-span-2 px-4 py-3 border-r border-white/10 text-white/70 text-sm">

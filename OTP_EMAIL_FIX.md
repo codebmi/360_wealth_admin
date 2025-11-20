@@ -132,3 +132,9 @@ If you're still having issues:
 3. Verify the email template was saved correctly
 4. Try requesting a new code (wait 60 seconds between requests)
 
+
+
+
+
+
+

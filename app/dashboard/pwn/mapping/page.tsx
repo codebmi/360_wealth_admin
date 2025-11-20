@@ -34,11 +34,26 @@ export default function PWNMappingPage() {
   const [selectedQuestion, setSelectedQuestion] = useState<Question | null>(null)
   const [mappingForm, setMappingForm] = useState({
     excel_cell: '',
-    excel_sheet: 'Berekeningen',
+    excel_sheet: 'Output',
     mapping_type: 'direct',
     notes: ''
   })
   const [pwn_required, setPwn_required] = useState(false)
+
+  // PWN 1.2 Template Sheets
+  const PWN_SHEETS = [
+    'Output',
+    'Grafieken',
+    'Huurinkomsten',
+    'Eigen woning',
+    'Overig onroerend goed',
+    'Spaargeld',
+    'Effectenportefeuilles',
+    'Private Equity',
+    'Overige bezittingen',
+    'Ondernemingen',
+    'Schulden',
+  ]
 
   const supabase = createClient()
 
@@ -135,7 +150,7 @@ export default function PWNMappingPage() {
     setSelectedQuestion(null)
     setMappingForm({
       excel_cell: '',
-      excel_sheet: 'Berekeningen',
+      excel_sheet: 'Output',
       mapping_type: 'direct',
       notes: ''
     })
@@ -536,15 +551,20 @@ export default function PWNMappingPage() {
               {/* Excel Sheet */}
               <div>
                 <label className="block text-sm font-semibold text-white mb-1.5">
-                  Excel Sheet
+                  Excel Sheet *
                 </label>
-                <input
-                  type="text"
-                  placeholder="Sheet1"
+                <select
                   value={mappingForm.excel_sheet}
                   onChange={(e) => setMappingForm({ ...mappingForm, excel_sheet: e.target.value })}
-                  className="w-full px-3 py-2 bg-navy/50 border border-white/30 text-white placeholder-white/40 rounded-lg focus:outline-none focus:ring-2 focus:ring-gold text-sm"
-                />
+                  className="w-full px-3 py-2 bg-navy/50 border border-white/30 text-white rounded-lg focus:outline-none focus:ring-2 focus:ring-gold text-sm"
+                >
+                  {PWN_SHEETS.map((sheet) => (
+                    <option key={sheet} value={sheet} className="bg-navy">
+                      {sheet}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-white/50 mt-1">PWN 1.2 Template Sheet</p>
               </div>
 
               {/* Mapping Type */}

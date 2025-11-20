@@ -109,11 +109,26 @@ export default function AdminUsersPage() {
 
   const handleCreateAdmin = async () => {
     if (!formData.email || !formData.password) {
-      alert('Please fill in required fields')
+      alert('Vul alle verplichte velden in')
       return
     }
 
     try {
+      // Check if user already exists
+      const { data: existingProfile, error: checkError } = await supabase
+        .from('profiles')
+        .select('id, email')
+        .eq('email', formData.email.toLowerCase())
+        .maybeSingle()
+
+      if (checkError) {
+        console.warn('Error checking existing user:', checkError.message)
+        // Continue anyway - better to try creating than to fail completely
+      } else if (existingProfile) {
+        alert(`⚠️ Een account met het e-mailadres "${formData.email}" bestaat al. Gebruik een ander e-mailadres.`)
+        return
+      }
+
       // Create auth user
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: formData.email,
@@ -125,8 +140,38 @@ export default function AdminUsersPage() {
         }
       })
 
-      if (authError) throw authError
+      if (authError) {
+        // Check if error is about duplicate email
+        if (authError.message.toLowerCase().includes('already') || 
+            authError.message.toLowerCase().includes('exists') ||
+            authError.message.toLowerCase().includes('duplicate')) {
+          alert(`⚠️ Een account met het e-mailadres "${formData.email}" bestaat al. Gebruik een ander e-mailadres.`)
+          return
+        }
+        throw authError
+      }
+      
       if (!authData.user) throw new Error('Failed to create user')
+
+      // Ensure profile exists (it might be created by a trigger, but we'll create/update it explicitly)
+      const { error: profileError } = await supabase
+        .from('profiles')
+        .upsert({
+          id: authData.user.id,
+          email: formData.email,
+          full_name: formData.full_name || null,
+          updated_at: new Date().toISOString()
+        }, {
+          onConflict: 'id'
+        })
+
+      if (profileError) {
+        console.warn('Profile upsert warning (may already exist):', profileError.message)
+        // Continue anyway - profile might be created by trigger
+      }
+
+      // Wait a bit to ensure profile is available (in case trigger is async)
+      await new Promise(resolve => setTimeout(resolve, 500))
 
       // Create admin_users entry
       const { error: adminError } = await supabase
@@ -140,11 +185,19 @@ export default function AdminUsersPage() {
 
       if (adminError) throw adminError
 
-      alert('Admin user created successfully')
+      alert('✅ Admin gebruiker succesvol aangemaakt!')
       setShowForm(false)
+      setFormData({
+        email: '',
+        password: '',
+        full_name: '',
+        role: 'admin',
+        is_active: true,
+      })
       fetchAdminUsers()
     } catch (error: any) {
-      alert(`Error creating admin user: ${error.message}`)
+      console.error('Error creating admin user:', error)
+      alert(`❌ Fout bij aanmaken admin gebruiker: ${error.message}`)
     }
   }
 
